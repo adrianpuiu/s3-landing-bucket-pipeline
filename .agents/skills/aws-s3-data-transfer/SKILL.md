@@ -1,6 +1,6 @@
 ---
 name: aws-s3-data-transfer
-description: "Use when building or operating S3 landing buckets for file-transfer / MFT pipelines — wiring S3 event notifications to SQS or Lambda, validating batches with manifests and SHA-256 checksums, writing GxP/audit transfer records, or running effect-verified provision/teardown cycles. Also use when hitting these live-verified API errors — InvalidNamespaceHeader on create-bucket, ParamValidation on BlockedEncryptionTypes or SQS Attributes.Policy — or when checksum enforcement via bucket policy seems possible (it is not; no condition key exists)."
+description: "Use when building, operating, or debugging S3 landing buckets for file-transfer / MFT pipelines — wiring S3 event notifications to SQS or Lambda, manifest/SHA-256 batch validation, GxP transfer records, S3 replication, or effect-verified provision/teardown cycles. Debug triggers: S3 events not arriving in the queue, replication stuck PENDING or FAILED or not starting, replication config rejected for missing Priority, uploads denied by bucket policy, cleanup reporting success but deleting nothing, checksum mismatches or missing stored checksums, multipart composite-checksum confusion. Live-verified API errors: InvalidNamespaceHeader, ParamValidation on BlockedEncryptionTypes or SQS Attributes.Policy, and the fact that bucket policies have no checksum condition keys."
 ---
 
 # AWS S3 Data Transfer Operations
@@ -105,6 +105,18 @@ prefix filter, plus the EventBridge "Object Created" rule shape, are in
   Sweep the candidates with one known-good control — if the control passes
   and the candidates fail, the allowlist probe is trustworthy (Finding 4).
 
+## Debugging triage — symptom → first checks, in order
+
+| Symptom | Check in this order |
+|---|---|
+| S3 events not arriving | `s3:TestEvent` arrived on enable? → queue policy grants `sqs:SendMessage` to `s3.amazonaws.com` with `aws:SourceAccount` → prefix filter actually matches the key (**case-sensitive**) → queue and bucket in the same Region |
+| Replication PENDING → FAILED | role policy: object-level actions on `bucket/*` — **the #1 cause**, fails with no error → rule carries `Priority` (V2 schema) → versioning on BOTH buckets → read `ReplicationStatus` via head-object |
+| Replication not even starting | rule's prefix/tag filter matches the object → replication role exists and trusts `s3.amazonaws.com` |
+| Upload denied by policy | which Sid fired — Null-deny prefix match? `aws:SecureTransport`? (checksums cannot be policy-enforced — Finding 4) |
+| Checksum missing or mismatched | `--checksum-mode ENABLED` on head-object? → multipart upload stores a **composite** of part checksums (download + re-hash, or Batch Ops) → single-part put-object carries the full-object hash |
+| Validation can't find an object | event keys arrive **URL-encoded** (`batch%201`) — decode before matching |
+| Cleanup "succeeded" but resources remain | count the resources; verify by effect — head-bucket 404, `NonExistentQueue` |
+
 ## Verified findings (live, 2026-12)
 
 | # | Finding | Fix |
@@ -114,6 +126,9 @@ prefix filter, plus the EventBridge "Object Created" rule shape, are in
 | 3 | SQS `Attributes.Policy` must be a **stringified JSON string**, not a nested object | `jq -n --rawfile policy p.json '{Policy: $policy}'` |
 | 4 | **No checksum condition keys exist** in S3 bucket policies — checksum enforcement cannot be policy-based | the validation layer is the enforcement point; policy can only carry unrelated Null-denies (e.g. `s3:x-amz-storage-class`) |
 | 5 | **Unordered delivery is real** (manifest event before last data file, seen within 6 events) | manifest-marker design — never depend on event order |
+| 6 | Replication rules **require `Priority`** (V2 replication schema) — the config is rejected without it | the error names its own fix; add it |
+| 7 | Replication role: object-level actions scoped to the **bucket ARN** → replication fails **silently** (PENDING → FAILED, no error) | scope `s3:GetObjectVersionForReplication`/`ReplicateObject` etc. to `bucket/*` |
+| 8 | A cleanup script can report success while deleting nothing | effect-verify teardown: count resources after; assert head-bucket 404 / queue gone |
 
 Full error messages and diagnosis paths:
 [references/verified-findings.md](references/verified-findings.md).

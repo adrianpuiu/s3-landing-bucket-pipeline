@@ -155,6 +155,61 @@ theoretical. Design obligations:
 
 ---
 
+## Finding 6 — replication rules require `Priority` (V2 schema)
+
+**Symptom:** `put-bucket-replication` rejects the configuration — the error
+names the missing field directly. The V2 replication configuration schema
+requires a `Priority` integer on every rule (disambiguates overlapping
+rules).
+
+**Fix:** add `"Priority": 1` to the rule. When the error states its own
+remedy, read it literally — it is the fastest diagnosis there is.
+
+---
+
+## Finding 7 — replication role scoped to the bucket ARN fails silently
+
+**Symptom:** uploads report success; `ReplicationStatus` goes PENDING →
+FAILED with **no error anywhere**. The replica bucket stays empty.
+
+**Root cause (the #1 replication misconfiguration):** the role policy
+grants object-level actions (`s3:GetObjectVersionForReplication`,
+`s3:ReplicateObject`, `s3:ReplicateDeleteMarker`, `s3:ObjectOwnerOverride`)
+against `arn:aws:s3:::bucket` — the **bucket ARN** — instead of
+`arn:aws:s3:::bucket/*`. Object-level actions need object-level resources.
+
+**Why it bites:** there is no error event, no log line, no alert — only the
+absence of the effect. `PENDING → FAILED` is the signature of a role that
+cannot act.
+
+**Fix:** scope object-level actions to `bucket/*` (keep bucket-level
+actions like `s3:GetReplicationConfiguration` on the bucket ARN).
+
+---
+
+## Finding 8 — cleanup that reports success while deleting nothing
+
+**Symptom:** a cleanup script exits 0; the buckets/queues still exist.
+
+**Root cause:** the script trusted API call exit codes and pipeline success,
+not observable state — and at least one call silently did nothing (wrong
+name, already-purged state, swallowed error).
+
+**Fix — effect-verified teardown:** after deleting, assert the effect:
+
+```bash
+aws s3api head-bucket --bucket "$BUCKET" 2>&1 | grep -q "404" \
+  || { echo "FAIL: bucket still exists"; exit 1; }
+aws sqs get-queue-url --queue-name "$Q" 2>&1 \
+  | grep -q NonExistentQueue || { echo "FAIL: queue still exists"; exit 1; }
+```
+
+Also delete **all object versions and delete markers** (a versioned bucket
+deletes only with Key + VersionId), and abort stale multipart uploads —
+then delete the bucket itself.
+
+---
+
 ## Working wiring shapes
 
 **Notification config (direct → SQS, prefix filter):**
