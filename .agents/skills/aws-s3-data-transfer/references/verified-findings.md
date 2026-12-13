@@ -185,6 +185,17 @@ cannot act.
 **Fix:** scope object-level actions to `bucket/*` (keep bucket-level
 actions like `s3:GetReplicationConfiguration` on the bucket ARN).
 
+**After the fix — verified by live drill:** only objects uploaded *after*
+the fix replicate. The already-failed object keeps `ReplicationStatus:
+FAILED` — that is expected, not a failed fix. Confirm the fix with a fresh
+upload, and backfill the old object by re-uploading it or using S3 Batch
+Operations.
+
+*(Drill record, 2026-12: symptom reproduced exactly — upload exit 0,
+PENDING → FAILED at t+30s, replica 404, rule Enabled, zero errors. Triage
+found the root cause at step 1. Fix → new upload COMPLETED at t+30s,
+replica verified by ContentLength. Old object stayed FAILED as predicted.)*
+
 ---
 
 ## Finding 8 — cleanup that reports success while deleting nothing
@@ -207,6 +218,11 @@ aws sqs get-queue-url --queue-name "$Q" 2>&1 \
 Also delete **all object versions and delete markers** (a versioned bucket
 deletes only with Key + VersionId), and abort stale multipart uploads —
 then delete the bucket itself.
+
+**Retry note (observed live):** a bucket can still resolve via head-bucket
+for seconds *after* a successful delete — eventual consistency. Retry the
+verification (it cleared at t+10s in the drill) before declaring teardown
+failed.
 
 ---
 

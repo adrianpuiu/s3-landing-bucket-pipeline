@@ -110,12 +110,12 @@ prefix filter, plus the EventBridge "Object Created" rule shape, are in
 | Symptom | Check in this order |
 |---|---|
 | S3 events not arriving | `s3:TestEvent` arrived on enable? → queue policy grants `sqs:SendMessage` to `s3.amazonaws.com` with `aws:SourceAccount` → prefix filter actually matches the key (**case-sensitive**) → queue and bucket in the same Region |
-| Replication PENDING → FAILED | role policy: object-level actions on `bucket/*` — **the #1 cause**, fails with no error → rule carries `Priority` (V2 schema) → versioning on BOTH buckets → read `ReplicationStatus` via head-object |
+| Replication PENDING → FAILED | role policy: object-level actions on `bucket/*` — **the #1 cause**, fails with no error → rule carries `Priority` (V2 schema) → versioning on BOTH buckets → read `ReplicationStatus` via head-object. **After fixing: only NEW uploads replicate** — the failed object stays FAILED (re-upload it, or backfill via S3 Batch Operations) |
 | Replication not even starting | rule's prefix/tag filter matches the object → replication role exists and trusts `s3.amazonaws.com` |
 | Upload denied by policy | which Sid fired — Null-deny prefix match? `aws:SecureTransport`? (checksums cannot be policy-enforced — Finding 4) |
 | Checksum missing or mismatched | `--checksum-mode ENABLED` on head-object? → multipart upload stores a **composite** of part checksums (download + re-hash, or Batch Ops) → single-part put-object carries the full-object hash |
 | Validation can't find an object | event keys arrive **URL-encoded** (`batch%201`) — decode before matching |
-| Cleanup "succeeded" but resources remain | count the resources; verify by effect — head-bucket 404, `NonExistentQueue` |
+| Cleanup "succeeded" but resources remain | count the resources; verify by effect — head-bucket 404, `NonExistentQueue`. **A just-deleted bucket can transiently still resolve for seconds — retry the check before declaring failure** |
 
 ## Verified findings (live, 2026-12)
 
