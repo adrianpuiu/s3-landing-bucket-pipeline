@@ -1,0 +1,13 @@
+# runtime state — never commit
+.landing-stack-state.env
+/tmp/
+*.log
+cost-check.log
+
+# run artifacts
+transfer-records/
+.bucket-policy-backup-*.json
+
+# editor / OS
+*.swp
+.DS_Store
