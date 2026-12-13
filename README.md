@@ -83,12 +83,25 @@ Plus the behavioral one: **unordered delivery is real** — seen within six even
 | `landing-stack.sh` | The pipeline manager — the seven subcommands above (~600 lines) |
 | `s3-lab.sh` | The primitives lab it grew out of: versioned buckets, Null-deny policy demo, same-region replication, manifest validation, deliberate breakage, 8-assertion gate |
 | `aws-cost-check.sh` | Daily cost dead-man's switch: Cost Explorer API → log + desktop alert at threshold; a missing data point is an error, never a silent pass |
+| `.agents/skills/` | **Ships as an Agent Skill** — see below |
 
 ## Requirements & cost
 
 - AWS CLI v2, `jq`, `python3`, `xxd`
 - Credentials with S3/SQS/IAM permissions (see each script's header)
 - Cost of a full cycle: pennies — a few MB of S3 for minutes plus SQS free tier; teardown returns the account to zero
+
+## Ships as an Agent Skill
+
+The pipeline patterns, the discipline, and the verified findings are also
+packaged as an [Agent Skills](https://agentskills.io/specification)-format
+skill at `.agents/skills/aws-s3-data-transfer/` — auto-discovered by AI
+coding agents (pi, Claude Code, Codex) when working inside this repo. To
+install it globally:
+
+```bash
+cp -r .agents/skills/aws-s3-data-transfer ~/.agents/skills/
+```
 
 ## License
 
